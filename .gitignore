@@ -19,6 +19,7 @@ videos/input/*.mov
 videos/samples/*.mp4
 videos/samples/*.avi
 *.webm
+Resources/*.gif
 *:Zone.Identifier
 
 # OS & IDE
