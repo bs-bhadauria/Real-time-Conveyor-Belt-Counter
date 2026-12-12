@@ -1,4 +1,4 @@
-# Guardex AI — Real-Time Conveyor Belt Monitoring System
+# Real-Time Conveyor Belt Monitoring System
 
 A modular, edge-friendly computer vision pipeline that monitors a conveyor belt from video or camera feeds and outputs three live measurements:
 1. **Total unique objects passed** across a configurable 3D counting screen or virtual line.
