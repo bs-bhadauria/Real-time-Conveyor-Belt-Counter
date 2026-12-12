@@ -1,0 +1,52 @@
+# Guardex AI - Real-Time Conveyor Belt Monitoring System
+# Default Configuration
+
+detector:
+  model_path: "models/yolo11n.pt"
+  device: "auto"            # "auto", "cuda:0", or "cpu"
+  conf_threshold: 0.25
+  iou_threshold: 0.45
+  imgsz: 640
+  half: false               # FP16 inference on CUDA (benchmark before enabling)
+  classes: null             # null = all classes, or list of class IDs e.g. [39, 41]
+  roi: null                 # Optional [x1, y1, x2, y2] in full-frame pixels
+
+tracker:
+  track_high_thresh: 0.45
+  track_low_thresh: 0.1
+  new_track_thresh: 0.55
+  track_buffer: 30
+  match_thresh: 0.8
+  fuse_score: true
+  max_history_len: 60
+
+counter:
+  min_track_age: 3          # Minimum frames before a track can trigger a count
+  hysteresis_px: 18.0       # Half-width of the counting gate / dead-zone (pixels)
+  bidirectional: true       # Count both directions by default unless restricted
+
+object_speed:
+  reference_point: "center" # "center" or "bottom_center"
+  window_seconds: 0.35      # Time window for velocity displacement
+  min_observations: 3       # Minimum points in window for valid speed
+  ema_alpha: 0.35           # Exponential moving average smoothing factor
+  max_plausible_mps: 10.0   # Outlier rejection threshold (m/s when calibrated)
+  max_plausible_pxs: 3000.0 # Outlier rejection threshold (px/s when uncalibrated)
+
+belt_speed:
+  min_features: 8           # Below this -> UNAVAILABLE
+  low_conf_features: 15     # Below this -> LOW_CONFIDENCE
+  max_features: 120
+  feature_quality: 0.01
+  min_feature_distance: 10
+  fb_error_threshold: 1.5   # Forward-backward LK consistency threshold (pixels)
+  object_mask_padding: 14   # Dilate object bboxes by this many px when masking belt
+  ema_alpha: 0.30
+  stop_threshold_mps: 0.015 # Below this -> STOPPED (0.00 m/s)
+  stop_threshold_pxs: 1.5   # Below this -> STOPPED (0.00 px/s)
+  stop_confirm_frames: 5    # Consecutive near-zero frames before reporting STOPPED
+
+output:
+  save_video: true
+  save_csv: true
+  output_dir: "runs"

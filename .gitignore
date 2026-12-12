@@ -1,0 +1,28 @@
+# Python environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Model weights & outputs
+models/*.pt
+models/*.onnx
+models/*.engine
+runs/
+
+# Video files (keep sample configs, ignore large binaries)
+videos/input/*.mp4
+videos/input/*.avi
+videos/input/*.mov
+videos/samples/*.mp4
+videos/samples/*.avi
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.agents/
+.claude/

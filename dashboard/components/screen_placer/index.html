@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: transparent; font-family: system-ui, -apple-system, sans-serif; color: #e5e7eb; user-select: none; }
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; background: #111827; border: 1px solid #374151;
+    border-bottom: none; border-radius: 8px 8px 0 0; font-size: 12px; gap: 8px; flex-wrap: wrap;
+  }
+  .toolbar span { color: #9ca3af; }
+  .toolbar b { color: #4ade80; }
+  .btn {
+    background: #1f2937; color: #f3f4f6; border: 1px solid #4b5563;
+    border-radius: 5px; padding: 3px 9px; font-size: 12px; cursor: pointer;
+  }
+  .btn:hover { background: #374151; }
+  canvas {
+    display: block; width: 100%; border: 1px solid #374151;
+    border-radius: 0 0 8px 8px; cursor: default; touch-action: none;
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <span><b>Drag inside</b> to move &bull; <b>Drag corners</b> to resize/tilt &bull; <b>Drag top knob</b> to rotate 360&deg;</span>
+  <div style="display:flex;align-items:center;gap:6px;">
+    <span id="angleLabel">Angle: 0&deg;</span>
+    <button class="btn" id="plateBtn" type="button">3D Plate</button>
+    <button class="btn" id="resetBtn" type="button">Reset</button>
+  </div>
+</div>
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const angleLabel = document.getElementById("angleLabel");
+const plateBtn = document.getElementById("plateBtn");
+const resetBtn = document.getElementById("resetBtn");
+
+let bgImg = new Image();
+let imgLoaded = false;
+let corners = [
+  [0.42, 0.35],
+  [0.58, 0.42],
+  [0.58, 0.80],
+  [0.42, 0.73]
+];
+let defaultCorners = JSON.parse(JSON.stringify(corners));
+let dragMode = null; // "move" | "corner" | "rotate"
+let activeCornerIdx = -1;
+let dragStart = { x: 0, y: 0 };
+let cornersStart = null;
+let rotCenter = { x: 0, y: 0 };
+let rotStartAngle = 0;
+
+function sendMsg(type, data) {
+  window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data), "*");
+}
+
+function setHeight() {
+  sendMsg("streamlit:setFrameHeight", { height: document.body.scrollHeight + 4 });
+}
+
+function getCentroid(pts) {
+  let sx = 0, sy = 0;
+  for (const p of pts) { sx += p[0]; sy += p[1]; }
+  return [sx / pts.length, sy / pts.length];
+}
+
+function getRotateKnobNorm() {
+  // Place knob 40px above the midpoint of top edge (corners[0] & corners[1])
+  const mx = (corners[0][0] + corners[1][0]) / 2;
+  const my = (corners[0][1] + corners[1][1]) / 2;
+  const dx = corners[1][0] - corners[0][0];
+  const dy = corners[1][1] - corners[0][1];
+  const len = Math.hypot(dx, dy) || 1;
+  // Normal pointing outward/upward
+  const nx = dy / len;
+  const ny = -dx / len;
+  const offset = 38 / (canvas.height || 400);
+  return [mx + nx * offset, my + ny * offset, mx, my];
+}
+
+function pointInPoly(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1];
+    const xj = poly[j][0], yj = poly[j][1];
+    const intersect = ((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function updateAngleDisplay() {
+  const dx = (corners[1][0] - corners[0][0]) * canvas.width;
+  const dy = (corners[1][1] - corners[0][1]) * canvas.height;
+  let deg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+  if (deg < 0) deg += 360;
+  angleLabel.textContent = `Angle: ${deg}\u00B0`;
+}
+
+function draw() {
+  if (!imgLoaded) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+
+  const pxPts = corners.map(p => [p[0] * canvas.width, p[1] * canvas.height]);
+
+  // Translucent green counting screen
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pxPts[0][0], pxPts[0][1]);
+  for (let i = 1; i < 4; i++) ctx.lineTo(pxPts[i][0], pxPts[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(34, 197, 94, 0.30)";
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "#4ade80";
+  ctx.stroke();
+
+  // Base contact line on the belt (bottom edge: corners[3] -> corners[2])
+  ctx.beginPath();
+  ctx.moveTo(pxPts[3][0], pxPts[3][1]);
+  ctx.lineTo(pxPts[2][0], pxPts[2][1]);
+  ctx.strokeStyle = "#dcfce7";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Mid-plane counting axis (dashed)
+  const mLeft = [(pxPts[0][0] + pxPts[3][0]) / 2, (pxPts[0][1] + pxPts[3][1]) / 2];
+  const mRight = [(pxPts[1][0] + pxPts[2][0]) / 2, (pxPts[1][1] + pxPts[2][1]) / 2];
+  ctx.beginPath();
+  ctx.setLineDash([6, 4]);
+  ctx.moveTo(mLeft[0], mLeft[1]);
+  ctx.lineTo(mRight[0], mRight[1]);
+  ctx.strokeStyle = "rgba(255,255,255,0.75)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Label
+  ctx.fillStyle = "#4ade80";
+  ctx.font = "bold 13px system-ui, sans-serif";
+  ctx.fillText("COUNTING SCREEN", pxPts[0][0] + 6, Math.max(18, pxPts[0][1] - 8));
+
+  // Rotate knob
+  const [kxN, kyN, mxN, myN] = getRotateKnobNorm();
+  const kx = kxN * canvas.width, ky = kyN * canvas.height;
+  const mx = mxN * canvas.width, my = myN * canvas.height;
+  ctx.beginPath();
+  ctx.moveTo(mx, my);
+  ctx.lineTo(kx, ky);
+  ctx.strokeStyle = "#facc15";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(kx, ky, 7, 0, Math.PI * 2);
+  ctx.fillStyle = "#facc15";
+  ctx.fill();
+  ctx.strokeStyle = "#111827";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // 4 corner handles
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(pxPts[i][0], pxPts[i][1], 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.strokeStyle = "#16a34a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+  updateAngleDisplay();
+}
+
+function getCanvasCoords(evt) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((evt.clientX - rect.left) / rect.width) * canvas.width,
+    y: ((evt.clientY - rect.top) / rect.height) * canvas.height,
+  };
+}
+
+canvas.addEventListener("pointerdown", (evt) => {
+  if (!imgLoaded) return;
+  const { x, y } = getCanvasCoords(evt);
+  const [kxN, kyN] = getRotateKnobNorm();
+  if (Math.hypot(x - kxN * canvas.width, y - kyN * canvas.height) <= 14) {
+    dragMode = "rotate";
+    const [cxN, cyN] = getCentroid(corners);
+    rotCenter = { x: cxN * canvas.width, y: cyN * canvas.height };
+    rotStartAngle = Math.atan2(y - rotCenter.y, x - rotCenter.x);
+    cornersStart = JSON.parse(JSON.stringify(corners));
+    canvas.setPointerCapture(evt.pointerId);
+    return;
+  }
+
+  for (let i = 0; i < 4; i++) {
+    const cx = corners[i][0] * canvas.width;
+    const cy = corners[i][1] * canvas.height;
+    if (Math.hypot(x - cx, y - cy) <= 14) {
+      dragMode = "corner";
+      activeCornerIdx = i;
+      canvas.setPointerCapture(evt.pointerId);
+      return;
+    }
+  }
+
+  const pxPts = corners.map(p => [p[0] * canvas.width, p[1] * canvas.height]);
+  if (pointInPoly(x, y, pxPts)) {
+    dragMode = "move";
+    dragStart = { x, y };
+    cornersStart = JSON.parse(JSON.stringify(corners));
+    canvas.setPointerCapture(evt.pointerId);
+  }
+});
+
+canvas.addEventListener("pointermove", (evt) => {
+  if (!imgLoaded) return;
+  const { x, y } = getCanvasCoords(evt);
+
+  if (!dragMode) {
+    const [kxN, kyN] = getRotateKnobNorm();
+    if (Math.hypot(x - kxN * canvas.width, y - kyN * canvas.height) <= 14) {
+      canvas.style.cursor = "grab"; return;
+    }
+    for (let i = 0; i < 4; i++) {
+      if (Math.hypot(x - corners[i][0] * canvas.width, y - corners[i][1] * canvas.height) <= 14) {
+        canvas.style.cursor = "nwse-resize"; return;
+      }
+    }
+    const pxPts = corners.map(p => [p[0] * canvas.width, p[1] * canvas.height]);
+    canvas.style.cursor = pointInPoly(x, y, pxPts) ? "move" : "default";
+    return;
+  }
+
+  if (dragMode === "corner") {
+    corners[activeCornerIdx] = [
+      Math.min(0.99, Math.max(0.01, x / canvas.width)),
+      Math.min(0.99, Math.max(0.01, y / canvas.height)),
+    ];
+  } else if (dragMode === "move") {
+    const dxN = (x - dragStart.x) / canvas.width;
+    const dyN = (y - dragStart.y) / canvas.height;
+    corners = cornersStart.map(p => [
+      Math.min(0.99, Math.max(0.01, p[0] + dxN)),
+      Math.min(0.99, Math.max(0.01, p[1] + dyN)),
+    ]);
+  } else if (dragMode === "rotate") {
+    const curAngle = Math.atan2(y - rotCenter.y, x - rotCenter.x);
+    const dTheta = curAngle - rotStartAngle;
+    const cosA = Math.cos(dTheta), sinA = Math.sin(dTheta);
+    corners = cornersStart.map(p => {
+      const px = p[0] * canvas.width - rotCenter.x;
+      const py = p[1] * canvas.height - rotCenter.y;
+      const rx = rotCenter.x + (px * cosA - py * sinA);
+      const ry = rotCenter.y + (px * sinA + py * cosA);
+      return [
+        Math.min(0.99, Math.max(0.01, rx / canvas.width)),
+        Math.min(0.99, Math.max(0.01, ry / canvas.height)),
+      ];
+    });
+  }
+  draw();
+});
+
+function commitValue() {
+  sendMsg("streamlit:setComponentValue", { value: corners });
+}
+
+canvas.addEventListener("pointerup", () => {
+  if (dragMode) {
+    dragMode = null;
+    activeCornerIdx = -1;
+    commitValue();
+  }
+});
+
+plateBtn.addEventListener("click", () => {
+  // Snap to a standing 3D plate angled across the belt (vertical sides, diagonal base)
+  corners = [
+    [0.44, 0.36],
+    [0.54, 0.28],
+    [0.54, 0.72],
+    [0.44, 0.80],
+  ];
+  draw();
+  commitValue();
+});
+
+resetBtn.addEventListener("click", () => {
+  corners = JSON.parse(JSON.stringify(defaultCorners));
+  draw();
+  commitValue();
+});
+
+window.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (!msg || msg.type !== "streamlit:render") return;
+  const args = msg.args || {};
+  if (args.default_corners) defaultCorners = args.default_corners;
+  if (args.corners && !dragMode) corners = args.corners;
+
+  if (args.image_b64 && bgImg.src !== args.image_b64) {
+    bgImg.onload = () => {
+      imgLoaded = true;
+      const targetW = Math.min(760, canvas.parentElement.clientWidth || 720);
+      const scale = targetW / bgImg.naturalWidth;
+      canvas.width = Math.round(targetW);
+      canvas.height = Math.round(bgImg.naturalHeight * scale);
+      draw();
+      setHeight();
+    };
+    bgImg.src = args.image_b64;
+  } else if (imgLoaded) {
+    draw();
+    setHeight();
+  }
+});
+
+sendMsg("streamlit:componentReady", { apiVersion: 1 });
+setHeight();
+</script>
+</body>
+</html>

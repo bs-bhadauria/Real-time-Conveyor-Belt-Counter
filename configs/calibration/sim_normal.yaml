@@ -1,0 +1,32 @@
+name: sim_normal
+frame_width: 640
+frame_height: 360
+mode: scale
+pixels_per_meter: 100.0
+src_points: []
+dst_points_m: []
+belt_direction:
+- 1.0
+- 0.0
+belt_roi_polygon:
+- - 20
+  - 80
+- - 620
+  - 80
+- - 620
+  - 280
+- - 20
+  - 280
+detector_roi: null
+counting_line:
+  p1:
+  - 320.0
+  - 70
+  p2:
+  - 320.0
+  - 290
+  direction_vector:
+  - 1.0
+  - 0.0
+counting_zone_polygon: []
+reference_point_mode: center
