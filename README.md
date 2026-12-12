@@ -1,9 +1,17 @@
 # Guardex AI — Real-Time Conveyor Belt Monitoring System
 
 A modular, edge-friendly computer vision pipeline that monitors a conveyor belt from video or camera feeds and outputs three live measurements:
-1. **Total unique objects passed** across a configurable virtual counting line.
+1. **Total unique objects passed** across a configurable 3D counting screen or virtual line.
 2. **Individual speed of each tracked object** (`m/s` when calibrated, or `px/s` when uncalibrated).
 3. **Independent conveyor belt surface speed** via object-masked Lucas-Kanade sparse optical flow.
+
+---
+
+## Live Demo
+
+![Guardex AI — Live Conveyor Belt Monitoring Demo](assets/demo.gif)
+
+*Live Streamlit dashboard showing interactive 3D counting screen placement (drag, resize, 360° rotate with depth occlusion), real-time parcel counting, per-object velocity, independent optical-flow belt speed, and live analytics.*
 
 ---
 

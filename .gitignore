@@ -18,6 +18,8 @@ videos/input/*.avi
 videos/input/*.mov
 videos/samples/*.mp4
 videos/samples/*.avi
+*.webm
+*:Zone.Identifier
 
 # OS & IDE
 .DS_Store
